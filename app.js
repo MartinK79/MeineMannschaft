@@ -145,9 +145,9 @@ const views = {
     return `<h1>Einstellungen</h1><h2>Mannschaft und Spielform</h2><p>${esc(teamName())}: ${t.format} gegen ${t.format}, ${t.periods} × ${t.periodMin} Minuten</p>
       <button class="btn" data-act="editTeam">Ändern</button>
       <h2>Daten sichern</h2><p>Alle Daten liegen nur in diesem Browser auf diesem Gerät. Löschst du die Browserdaten, sind sie weg. Sichere sie deshalb regelmäßig als Datei.</p>
-      <div class="btns"><button class="btn main" data-act="backup">Sicherung speichern</button><button class="btn" data-act="importPick">Sicherung laden</button></div>
-      <input type="file" id="importFile" accept=".json,application/json" hidden>
-      <p class="soft">Die Sicherung enthält Namen und Fotos der Kinder. Bewahre sie entsprechend sorgsam auf.</p>
+      <div class="btns">${canSend() ? '<button class="btn main" data-act="sendBackup">Sicherung senden</button>' : ''}<button class="btn${canSend() ? '' : ' main'}" data-act="backup">Sicherung speichern</button><button class="btn" data-act="importPick">Sicherung laden</button></div>
+      <input type="file" id="importFile" accept=".json,.txt,application/json,text/plain" hidden>
+      <p class="soft">Die Sicherung enthält Namen und Fotos der Kinder. Schicke sie nur direkt an dich selbst oder deinen Co-Trainer. Wer sie lädt, ersetzt damit alle Daten in seiner App.</p>
       <h2>Alles löschen</h2><button class="btn bad" data-act="wipe">Alle Daten löschen</button>`;
   },
 
@@ -632,6 +632,11 @@ function place(g, pid, slot) {
   g.lineup[slot] = pid;
 }
 
+// ---------- Sicherung ----------
+// Als .txt, weil Chrome .json-Dateien nicht teilen darf. Der Inhalt ist derselbe wie beim Speichern.
+const backupFile = () => new File([JSON.stringify(db)], `mannschaft-${localIso().slice(0, 10)}.txt`, { type: 'text/plain' });
+const canSend = () => { try { return !!navigator.canShare?.({ files: [backupFile()] }); } catch { return false; } };
+
 // ---------- Aktionen ----------
 const actions = {
   editTeam: teamSheet,
@@ -706,6 +711,11 @@ const actions = {
   fieldTap(el) { const g = current(); if (g.status === 'live') subSheet(g, +el.dataset.slot); },
   benchTap: el => subSheet(current(), null, el.dataset.id),
   editEvent(el) { const g = current(), e = g.events.find(x => x.id === el.dataset.id); eventSheet(g, e.type, e); },
+  async sendBackup() {
+    try { await navigator.share({ files: [backupFile()] }); } catch (e) {
+      if (e.name !== 'AbortError') toast('Senden hat nicht geklappt. Nutze „Sicherung speichern“ und verschicke die Datei von Hand.');
+    }
+  },
   backup() {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(db)], { type: 'application/json' }));
@@ -729,7 +739,7 @@ document.addEventListener('change', async e => {
     let next;
     try { next = clean(JSON.parse(await e.target.files[0].text())); } catch { return toast('Diese Datei ist keine gültige Sicherung.'); }
     e.target.value = '';
-    ask('Sicherung laden?', `Inhalt der Datei: Spieler: ${next.players.length}, Spiele: ${next.games.length}. Die jetzigen Daten werden ersetzt.`, 'Ersetzen', () => { db = next; loadError = false; commit(); toast('Sicherung geladen'); });
+    ask('Sicherung laden?', `Inhalt der Datei: Spieler: ${next.players.length}, Spiele: ${next.games.length}. Die jetzigen Daten werden ersetzt.`, 'Ersetzen', () => { db = { ...next, trainer: db.trainer || next.trainer }; loadError = false; commit(); toast('Sicherung geladen'); });
   }
 });
 
